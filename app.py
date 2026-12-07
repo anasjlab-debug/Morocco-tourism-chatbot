@@ -1,3 +1,4 @@
+import os
 import re
 import pickle
 import numpy as np
@@ -16,16 +17,26 @@ st.set_page_config(
 
 MAX_LEN = 30
 
+def resolve_path(filename):
+    p1 = os.path.join("morocco_chatbot_files", filename)
+    if os.path.exists(p1):
+        return p1
+    if os.path.exists(filename):
+        return filename
+    raise FileNotFoundError(f"Fichier introuvable : {filename} (vérifiez le dossier morocco_chatbot_files/ sur GitHub)")
+
 @st.cache_resource
 def load_models_and_data():
-    bilstm_model = tf.keras.models.load_model("morocco_chatbot_files/bilstm_intent_model.keras")
-    with open("morocco_chatbot_files/tokenizer.pkl", "rb") as f:
+    model_path = resolve_path("bilstm_intent_model.keras")
+    bilstm_model = tf.keras.models.load_model(model_path, compile=False)
+
+    with open(resolve_path("tokenizer.pkl"), "rb") as f:
         tokenizer = pickle.load(f)
-    with open("morocco_chatbot_files/label_encoder.pkl", "rb") as f:
+    with open(resolve_path("label_encoder.pkl"), "rb") as f:
         label_encoder = pickle.load(f)
 
-    kb_df = pd.read_parquet("morocco_chatbot_files/knowledge_base.parquet")
-    embeddings = np.load("morocco_chatbot_files/question_embeddings.npy")
+    kb_df = pd.read_parquet(resolve_path("knowledge_base.parquet"))
+    embeddings = np.load(resolve_path("question_embeddings.npy"))
     st_model = SentenceTransformer("all-MiniLM-L6-v2")
     return bilstm_model, tokenizer, label_encoder, kb_df, embeddings, st_model
 
@@ -37,7 +48,6 @@ def clean_text(text):
     return " ".join([w for w in text.split() if len(w) > 1])
 
 def generate_reply(user_query):
-    # 1. Classification d'intention via Bi-LSTM
     cleaned = clean_text(user_query)
     seq = pad_sequences(tokenizer.texts_to_sequences([cleaned]), maxlen=MAX_LEN, padding="post")
     probs = bilstm_model.predict(seq, verbose=0)[0]
@@ -45,7 +55,6 @@ def generate_reply(user_query):
     intent = label_encoder.classes_[pred_idx]
     confidence = float(probs[pred_idx])
 
-    # 2. Recherche sémantique via Transformer
     query_emb = st_model.encode([user_query], convert_to_numpy=True)
     subset_indices = kb_df.index[kb_df["intent"] == intent].tolist()
     subset_embeddings = embeddings[subset_indices]
