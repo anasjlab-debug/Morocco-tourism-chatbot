@@ -1,0 +1,7 @@
+streamlit
+tensorflow
+numpy
+pandas
+pyarrow
+scikit-learn
+sentence-transformers
