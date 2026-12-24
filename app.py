@@ -12,10 +12,10 @@ from sklearn.metrics.pairwise import cosine_similarity
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 
 st.set_page_config(
-    page_title="Morocco Tourism AI Chatbot",
-    page_icon="🇲🇦",
+    page_title="Explore Morocco — Travel Assistant",
+    page_icon="🧭",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 MAX_LEN = 30
@@ -25,57 +25,68 @@ st.markdown(
     """
     <style>
       .stApp {
-        background: radial-gradient(circle at top right, rgba(14, 165, 233, 0.14), transparent 36%),
-                    radial-gradient(circle at bottom left, rgba(249, 115, 22, 0.11), transparent 36%),
-                    #060B19;
+        background: linear-gradient(180deg, #070E20 0%, #0A152E 100%);
       }
-      .hero-box {
-        padding: 20px 24px;
-        border-radius: 16px;
-        background: linear-gradient(135deg, rgba(13, 27, 62, 0.96) 0%, rgba(19, 54, 112, 0.88) 100%);
-        border: 1px solid rgba(56, 189, 248, 0.28);
-        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
-        margin-bottom: 16px;
+      .hero-banner {
+        position: relative;
+        padding: 46px 36px;
+        border-radius: 22px;
+        overflow: hidden;
+        background-image:
+          linear-gradient(120deg, rgba(6, 13, 31, 0.88) 10%, rgba(11, 29, 68, 0.60) 60%, rgba(249, 115, 22, 0.25) 100%),
+          url("https://images.unsplash.com/photo-1539020140153-e479b8c22e70?auto=format&fit=crop&w=1600&q=80");
+        background-size: cover;
+        background-position: center;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+        margin-bottom: 22px;
+      }
+      .hero-kicker {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(249, 115, 22, 0.22);
+        border: 1px solid rgba(251, 146, 60, 0.45);
+        color: #FED7AA;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
+        margin-bottom: 10px;
       }
       .hero-title {
         margin: 0;
-        font-size: 1.6rem;
-        font-weight: 700;
+        font-size: 2.15rem;
+        font-weight: 800;
         color: #FFFFFF;
+        line-height: 1.2;
       }
       .hero-sub {
-        margin: 6px 0 0;
-        font-size: 0.95rem;
-        color: #CBD5E1;
-      }
-      .chip-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      .chip {
-        padding: 3px 11px;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 600;
-        background: rgba(14, 165, 233, 0.16);
-        color: #7DD3FC;
-        border: 1px solid rgba(125, 211, 252, 0.32);
-      }
-      .chip-orange {
-        background: rgba(249, 115, 22, 0.16);
-        color: #FDBA74;
-        border: 1px solid rgba(251, 146, 60, 0.35);
-      }
-      .meta-box {
-        margin-top: 8px;
-        padding: 8px 12px;
-        border-radius: 10px;
-        background: rgba(13, 27, 62, 0.78);
-        border-left: 3px solid #F97316;
+        margin: 10px 0 0;
+        font-size: 1.02rem;
         color: #E2E8F0;
-        font-size: 0.85rem;
+        max-width: 620px;
+      }
+      .section-label {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #93C5FD;
+        margin: 8px 0 10px;
+        letter-spacing: 0.3px;
+      }
+      div[data-testid="stButton"] > button {
+        border-radius: 14px;
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        background: rgba(15, 28, 62, 0.78);
+        color: #F8FAFC;
+        transition: all 0.2s ease;
+        padding: 10px 14px;
+        font-weight: 600;
+      }
+      div[data-testid="stButton"] > button:hover {
+        border-color: #F97316;
+        background: rgba(249, 115, 22, 0.16);
+        color: #FFFFFF;
       }
     </style>
     """,
@@ -93,9 +104,7 @@ def resolve_path(filename: str) -> str:
     for path in candidates:
         if path.exists():
             return str(path)
-    raise FileNotFoundError(
-        f"Fichier introuvable : {filename} (vérifiez la racine du dépôt ou morocco_chatbot_files/)"
-    )
+    raise FileNotFoundError(f"File not found: {filename}")
 
 
 @st.cache_resource
@@ -120,7 +129,7 @@ def clean_text(text: str) -> str:
     return " ".join([w for w in text.split() if len(w) > 1])
 
 
-def generate_reply(user_query: str, assets, filter_intent: bool = True):
+def generate_reply(user_query: str, assets) -> str:
     bilstm_model, tokenizer, label_encoder, kb_df, embeddings, st_model = assets
 
     cleaned = clean_text(user_query)
@@ -132,15 +141,13 @@ def generate_reply(user_query: str, assets, filter_intent: bool = True):
     probs = bilstm_model.predict(seq, verbose=0)[0]
     pred_idx = int(np.argmax(probs))
     intent = str(label_encoder.classes_[pred_idx])
-    confidence = float(probs[pred_idx])
 
     query_emb = st_model.encode([user_query], convert_to_numpy=True)
-
-    if filter_intent and "intent" in kb_df.columns:
-        subset_indices = kb_df.index[kb_df["intent"] == intent].tolist()
-    else:
-        subset_indices = []
-
+    subset_indices = (
+        kb_df.index[kb_df["intent"] == intent].tolist()
+        if "intent" in kb_df.columns
+        else []
+    )
     if not subset_indices:
         subset_indices = kb_df.index.tolist()
 
@@ -148,114 +155,90 @@ def generate_reply(user_query: str, assets, filter_intent: bool = True):
     sims = cosine_similarity(query_emb, subset_embeddings)[0]
     best_local = int(np.argmax(sims))
     best_global = subset_indices[best_local]
-    sim_score = float(sims[best_local])
 
     answer_col = "answer" if "answer" in kb_df.columns else kb_df.columns[-1]
-    answer_text = str(kb_df.loc[best_global, answer_col])
-    return answer_text, intent, confidence, sim_score
+    return str(kb_df.loc[best_global, answer_col])
 
 
-# --- Barre latérale ---
+# --- Sidebar بسيطة ---
 with st.sidebar:
-    st.title("🇲🇦 Morocco Travel AI")
-    st.markdown("**Module :** Intelligence Artificielle Avancée")
-    st.markdown("**Établissement :** EST Tétouan (IDD - S3)")
+    st.markdown("## 🧭 Explore Morocco")
+    st.caption("Your personal travel guide for cities, monuments, stays & activities.")
     st.divider()
 
-    filter_by_intent = st.toggle("Filtrer par intention Bi-LSTM", value=True)
-    show_meta = st.toggle("Afficher confiance & similarité", value=True)
-
-    st.subheader("Architecture IA")
-    st.info(
-        "1. **Bi-LSTM** : Détection de l'intention touristique.\n"
-        "2. **Transformer (`MiniLM-L6-v2`)** : Recherche sémantique dans la base de connaissances."
-    )
-
-    st.subheader("Exemples de questions")
-    examples = [
-        "What are the best monuments to visit in Fes?",
-        "Recommend luxury hotels or riads in Marrakech.",
-        "What activities can I do in Chefchaouen?",
-        "Tell me about the city of Tetouan.",
+    st.markdown("**Popular Questions**")
+    sidebar_prompts = [
+        "Best historical monuments in Fes",
+        "Luxury riads to stay in Marrakech",
+        "Top things to do in Chefchaouen",
+        "Tell me about Tetouan medina",
     ]
-    for ex in examples:
-        if st.button(ex, use_container_width=True):
-            st.session_state["selected_prompt"] = ex
+    for q in sidebar_prompts:
+        if st.button(q, use_container_width=True, key=f"sb_{q}"):
+            st.session_state["selected_prompt"] = q
 
     st.divider()
-    if st.button("Effacer la conversation", use_container_width=True):
+    if st.button("New Conversation", use_container_width=True):
         st.session_state.pop("messages", None)
         st.rerun()
 
-# --- Zone principale ---
+# --- بانر سياحي ---
 st.markdown(
     """
-    <div class="hero-box">
-      <div class="hero-title">Assistant Touristique Intelligent du Maroc</div>
-      <div class="hero-sub">Découvrez les villes, monuments, hébergements et activités touristiques au Maroc.</div>
-      <div class="chip-row">
-        <span class="chip">Bi-LSTM Intent</span>
-        <span class="chip">MiniLM-L6-v2</span>
-        <span class="chip chip-orange">Cosine Retrieval</span>
+    <div class="hero-banner">
+      <div class="hero-kicker">Morocco Travel Guide</div>
+      <div class="hero-title">Discover the Magic of Morocco</div>
+      <div class="hero-sub">
+        Ask about imperial cities, traditional riads, desert adventures, historical monuments, and local experiences.
       </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
+# --- اقتراحات سريعة بالمدن ---
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+if not st.session_state.messages:
+    st.markdown('<div class="section-label">Explore by destination</div>', unsafe_allow_html=True)
+    col1, col2, col3, col4 = st.columns(4)
+    destinations = [
+        (col1, "Marrakech", "Recommend luxury hotels or riads in Marrakech."),
+        (col2, "Fes", "What are the best monuments to visit in Fes?"),
+        (col3, "Chefchaouen", "What activities can I do in Chefchaouen?"),
+        (col4, "Tetouan", "Tell me about the city of Tetouan."),
+    ]
+    for col, city, city_prompt in destinations:
+        with col:
+            if st.button(f"📍 {city}", use_container_width=True, key=f"city_{city}"):
+                st.session_state["selected_prompt"] = city_prompt
+
+# --- تحميل الموديلات في الخلفية ---
 try:
     assets = load_models_and_data()
     assets_ok = True
 except Exception as exc:
     assets_ok = False
-    st.error(f"Erreur de chargement des fichiers : {exc}")
+    st.error(f"Could not load assistant data: {exc}")
 
-if "messages" not in st.session_state:
-    st.session_state.messages = [
-        {
-            "role": "assistant",
-            "content": "Bonjour ! Posez-moi vos questions (en anglais) sur les **villes**, **monuments**, **hébergements** ou **activités touristiques** au Maroc.",
-            "meta": None,
-        }
-    ]
-
+# --- عرض المحادثة ---
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
-        if msg.get("meta") and show_meta:
-            st.markdown(f'<div class="meta-box">{msg["meta"]}</div>', unsafe_allow_html=True)
 
-prompt = st.chat_input("Posez votre question sur le tourisme au Maroc...")
+prompt = st.chat_input("Ask anything about traveling in Morocco...")
 if "selected_prompt" in st.session_state:
     prompt = st.session_state.pop("selected_prompt")
 
 if prompt:
-    st.session_state.messages.append({"role": "user", "content": prompt, "meta": None})
+    st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     if assets_ok:
         with st.chat_message("assistant"):
-            with st.spinner("Analyse par Bi-LSTM et recherche sémantique..."):
-                answer, intent, conf, sim = generate_reply(
-                    prompt,
-                    assets,
-                    filter_intent=filter_by_intent,
-                )
-                meta_info = (
-                    f"Intention détectée (Bi-LSTM) : <b>{intent}</b> ({conf * 100:.1f}%) "
-                    f"| Pertinence sémantique (Transformer) : <b>{sim * 100:.1f}%</b>"
-                )
-                if conf < 0.65:
-                    st.warning("Confiance d'intention faible : essayez de préciser la ville ou la catégorie.")
+            with st.spinner("Planning your answer..."):
+                answer = generate_reply(prompt, assets)
                 st.markdown(answer)
-                if show_meta:
-                    st.markdown(f'<div class="meta-box">{meta_info}</div>', unsafe_allow_html=True)
-
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": answer,
-                    "meta": meta_info,
-                }
-            )
+        st.session_state.messages.append({"role": "assistant", "content": answer})
