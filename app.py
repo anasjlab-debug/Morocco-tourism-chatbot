@@ -1,6 +1,7 @@
 import os
 import pickle
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -12,8 +13,8 @@ from sklearn.metrics.pairwise import cosine_similarity
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 
 st.set_page_config(
-    page_title="Explore Morocco — Travel Assistant",
-    page_icon="🧭",
+    page_title="Royaume du Maroc — Concierge Voyage",
+    page_icon="✦",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -21,72 +22,260 @@ st.set_page_config(
 MAX_LEN = 30
 BASE_DIR = Path(__file__).resolve().parent
 
+DESTINATIONS = [
+    {
+        "city": "Marrakech",
+        "tag": "Ville Ocre",
+        "prompt": "Recommend luxury hotels or riads in Marrakech.",
+        "img": "https://images.unsplash.com/photo-1597212618440-806262de4f6b?auto=format&fit=crop&w=900&q=80",
+    },
+    {
+        "city": "Fes",
+        "tag": "Cité Impériale",
+        "prompt": "What are the best monuments to visit in Fes?",
+        "img": "https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=900&q=80",
+    },
+    {
+        "city": "Chefchaouen",
+        "tag": "Perle Bleue",
+        "prompt": "What activities can I do in Chefchaouen?",
+        "img": "https://images.unsplash.com/photo-1553899017-5e76953013b0?auto=format&fit=crop&w=900&q=80",
+    },
+    {
+        "city": "Tetouan",
+        "tag": "Colombe Blanche",
+        "prompt": "Tell me about the city of Tetouan.",
+        "img": "https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?auto=format&fit=crop&w=900&q=80",
+    },
+]
+
 st.markdown(
     """
     <style>
+      @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+      :root {
+        --bg-deep: #060B18;
+        --bg-card: #0D1B3A;
+        --gold: #F59E0B;
+        --terracotta: #EA580C;
+        --cyan: #38BDF8;
+        --text-main: #F8FAFC;
+        --text-muted: #CBD5E1;
+      }
+
       .stApp {
-        background: linear-gradient(180deg, #070E20 0%, #0A152E 100%);
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        background:
+          radial-gradient(900px circle at 8% -10%, rgba(234, 88, 12, 0.16), transparent 45%),
+          radial-gradient(900px circle at 92% 0%, rgba(56, 189, 248, 0.14), transparent 45%),
+          linear-gradient(180deg, #050914 0%, #071024 55%, #050914 100%);
+        color: var(--text-main);
       }
-      .hero-banner {
-        position: relative;
-        padding: 46px 36px;
-        border-radius: 22px;
-        overflow: hidden;
-        background-image:
-          linear-gradient(120deg, rgba(6, 13, 31, 0.88) 10%, rgba(11, 29, 68, 0.60) 60%, rgba(249, 115, 22, 0.25) 100%),
-          url("https://images.unsplash.com/photo-1539020140153-e479b8c22e70?auto=format&fit=crop&w=1600&q=80");
-        background-size: cover;
-        background-position: center;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
-        margin-bottom: 22px;
-      }
-      .hero-kicker {
-        display: inline-block;
-        padding: 4px 12px;
+
+      /* شريط علوي مستوحى من الهوية المغربية */
+      .top-ribbon {
+        height: 4px;
+        width: 100%;
         border-radius: 999px;
-        background: rgba(249, 115, 22, 0.22);
-        border: 1px solid rgba(251, 146, 60, 0.45);
-        color: #FED7AA;
+        background: linear-gradient(90deg, #991B1B 0%, #EA580C 35%, #F59E0B 65%, #0284C7 100%);
+        margin-bottom: 18px;
+        box-shadow: 0 0 18px rgba(234, 88, 12, 0.45);
+      }
+
+      /* بانر سينمائي */
+      .cinema-hero {
+        position: relative;
+        min-height: 310px;
+        border-radius: 26px;
+        overflow: hidden;
+        padding: 46px 42px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        background-image:
+          linear-gradient(105deg, rgba(5, 9, 20, 0.92) 0%, rgba(9, 24, 56, 0.68) 55%, rgba(234, 88, 12, 0.22) 100%),
+          url("https://images.unsplash.com/photo-1539020140153-e479b8c22e70?auto=format&fit=crop&w=1800&q=85");
+        background-size: cover;
+        background-position: center 42%;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 28px 65px rgba(0, 0, 0, 0.55);
+        animation: fadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .cinema-hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 0);
+        background-size: 24px 24px;
+        opacity: 0.35;
+      }
+
+      .hero-badge {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: fit-content;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        border: 1px solid rgba(251, 191, 36, 0.42);
+        color: #FDE68A;
         font-size: 0.78rem;
         font-weight: 600;
-        letter-spacing: 0.5px;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
-        margin-bottom: 10px;
+        margin-bottom: 14px;
       }
-      .hero-title {
-        margin: 0;
-        font-size: 2.15rem;
-        font-weight: 800;
+
+      .pulse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #F59E0B;
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+        animation: pulseRing 2.2s infinite;
+      }
+
+      .cinema-title {
+        position: relative;
+        z-index: 2;
+        font-family: 'Cormorant Garamond', serif;
+        font-size: clamp(2.2rem, 4.2vw, 3.5rem);
+        font-weight: 700;
+        line-height: 1.05;
         color: #FFFFFF;
-        line-height: 1.2;
+        margin: 0;
+        text-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
       }
-      .hero-sub {
-        margin: 10px 0 0;
+
+      .cinema-sub {
+        position: relative;
+        z-index: 2;
+        margin-top: 12px;
+        max-width: 610px;
         font-size: 1.02rem;
+        line-height: 1.6;
         color: #E2E8F0;
-        max-width: 620px;
       }
-      .section-label {
-        font-size: 0.9rem;
+
+      .section-heading {
+        font-family: 'Cormorant Garamond', serif;
+        font-size: 1.65rem;
+        font-weight: 700;
+        color: #FFFFFF;
+        margin: 26px 0 12px;
+        letter-spacing: 0.02em;
+        animation: fadeUp 0.65s ease both;
+      }
+
+      /* بطاقات المدن */
+      .dest-card {
+        position: relative;
+        height: 185px;
+        border-radius: 20px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+        transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.38s ease, box-shadow 0.38s ease;
+        animation: fadeUp 0.75s ease both;
+      }
+
+      .dest-card:hover {
+        transform: translateY(-6px);
+        border-color: rgba(251, 191, 36, 0.65);
+        box-shadow: 0 22px 44px rgba(234, 88, 12, 0.22);
+      }
+
+      .dest-card img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dest-card:hover img {
+        transform: scale(1.08);
+      }
+
+      .dest-overlay {
+        position: absolute;
+        inset: 0;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        background: linear-gradient(180deg, transparent 25%, rgba(5, 9, 20, 0.92) 100%);
+      }
+
+      .dest-tag {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: #FCD34D;
         font-weight: 600;
-        color: #93C5FD;
-        margin: 8px 0 10px;
-        letter-spacing: 0.3px;
       }
+
+      .dest-name {
+        font-family: 'Cormorant Garamond', serif;
+        font-size: 1.55rem;
+        font-weight: 700;
+        color: #FFFFFF;
+        line-height: 1.1;
+      }
+
+      /* أزرار Streamlit */
       div[data-testid="stButton"] > button {
         border-radius: 14px;
-        border: 1px solid rgba(56, 189, 248, 0.28);
-        background: rgba(15, 28, 62, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(13, 27, 58, 0.72);
+        backdrop-filter: blur(8px);
         color: #F8FAFC;
-        transition: all 0.2s ease;
-        padding: 10px 14px;
         font-weight: 600;
+        padding: 10px 14px;
+        transition: all 0.25s ease;
       }
+
       div[data-testid="stButton"] > button:hover {
-        border-color: #F97316;
-        background: rgba(249, 115, 22, 0.16);
+        border-color: #F59E0B;
+        background: linear-gradient(135deg, rgba(234, 88, 12, 0.28), rgba(14, 165, 233, 0.22));
+        transform: translateY(-2px);
         color: #FFFFFF;
+      }
+
+      /* فقاعات المحادثة */
+      div[data-testid="stChatMessage"] {
+        border-radius: 20px;
+        padding: 12px 16px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(13, 27, 58, 0.55);
+        backdrop-filter: blur(10px);
+        animation: fadeUp 0.35s ease both;
+      }
+
+      div[data-testid="stChatInput"] textarea {
+        border-radius: 16px !important;
+      }
+
+      @keyframes fadeUp {
+        from {
+          opacity: 0;
+          transform: translateY(14px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes pulseRing {
+        0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
+        70% { box-shadow: 0 0 0 9px rgba(245, 158, 11, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
       }
     </style>
     """,
@@ -104,7 +293,7 @@ def resolve_path(filename: str) -> str:
     for path in candidates:
         if path.exists():
             return str(path)
-    raise FileNotFoundError(f"File not found: {filename}")
+    raise FileNotFoundError(f"Missing resource: {filename}")
 
 
 @st.cache_resource
@@ -160,74 +349,79 @@ def generate_reply(user_query: str, assets) -> str:
     return str(kb_df.loc[best_global, answer_col])
 
 
-# --- Sidebar بسيطة ---
+def stream_text(text: str):
+    for word in text.split(" "):
+        yield word + " "
+        time.sleep(0.018)
+
+
+# --- Sidebar خفيفة ---
 with st.sidebar:
-    st.markdown("## 🧭 Explore Morocco")
-    st.caption("Your personal travel guide for cities, monuments, stays & activities.")
+    st.markdown("### ✦ Voyage Maroc")
+    st.caption("Curated city guides, heritage & stays.")
     st.divider()
-
-    st.markdown("**Popular Questions**")
-    sidebar_prompts = [
-        "Best historical monuments in Fes",
-        "Luxury riads to stay in Marrakech",
-        "Top things to do in Chefchaouen",
-        "Tell me about Tetouan medina",
-    ]
-    for q in sidebar_prompts:
-        if st.button(q, use_container_width=True, key=f"sb_{q}"):
-            st.session_state["selected_prompt"] = q
-
+    for d in DESTINATIONS:
+        if st.button(f"Explore {d['city']}", use_container_width=True, key=f"sb_{d['city']}"):
+            st.session_state["selected_prompt"] = d["prompt"]
     st.divider()
-    if st.button("New Conversation", use_container_width=True):
+    if st.button("Reset Chat", use_container_width=True):
         st.session_state.pop("messages", None)
         st.rerun()
 
-# --- بانر سياحي ---
+# --- شريط علوي + بانر ---
+st.markdown('<div class="top-ribbon"></div>', unsafe_allow_html=True)
 st.markdown(
     """
-    <div class="hero-banner">
-      <div class="hero-kicker">Morocco Travel Guide</div>
-      <div class="hero-title">Discover the Magic of Morocco</div>
-      <div class="hero-sub">
-        Ask about imperial cities, traditional riads, desert adventures, historical monuments, and local experiences.
-      </div>
+    <div class="cinema-hero">
+      <div class="hero-badge"><span class="pulse-dot"></span>Royaume du Maroc</div>
+      <h1 class="cinema-title">Where Ancient Medinas Meet Golden Horizons</h1>
+      <p class="cinema-sub">
+        Your private travel concierge for imperial cities, hidden riads, coastal escapes, and timeless Moroccan heritage.
+      </p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# --- اقتراحات سريعة بالمدن ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+# --- بطاقات المدن قبل بدء المحادثة ---
 if not st.session_state.messages:
-    st.markdown('<div class="section-label">Explore by destination</div>', unsafe_allow_html=True)
-    col1, col2, col3, col4 = st.columns(4)
-    destinations = [
-        (col1, "Marrakech", "Recommend luxury hotels or riads in Marrakech."),
-        (col2, "Fes", "What are the best monuments to visit in Fes?"),
-        (col3, "Chefchaouen", "What activities can I do in Chefchaouen?"),
-        (col4, "Tetouan", "Tell me about the city of Tetouan."),
-    ]
-    for col, city, city_prompt in destinations:
+    st.markdown('<div class="section-heading">Signature Destinations</div>', unsafe_allow_html=True)
+    cols = st.columns(4)
+    for col, d in zip(cols, DESTINATIONS):
         with col:
-            if st.button(f"📍 {city}", use_container_width=True, key=f"city_{city}"):
-                st.session_state["selected_prompt"] = city_prompt
+            st.markdown(
+                f"""
+                <div class="dest-card">
+                  <img src="{d['img']}" alt="{d['city']}" />
+                  <div class="dest-overlay">
+                    <span class="dest-tag">{d['tag']}</span>
+                    <span class="dest-name">{d['city']}</span>
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.write("")
+            if st.button(f"Discover {d['city']}", use_container_width=True, key=f"card_{d['city']}"):
+                st.session_state["selected_prompt"] = d["prompt"]
 
-# --- تحميل الموديلات في الخلفية ---
+# --- تحميل الموديلات ---
 try:
     assets = load_models_and_data()
     assets_ok = True
 except Exception as exc:
     assets_ok = False
-    st.error(f"Could not load assistant data: {exc}")
+    st.error(f"Unable to load travel guide data: {exc}")
 
 # --- عرض المحادثة ---
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-prompt = st.chat_input("Ask anything about traveling in Morocco...")
+prompt = st.chat_input("Ask about riads, monuments, itineraries, or cities...")
 if "selected_prompt" in st.session_state:
     prompt = st.session_state.pop("selected_prompt")
 
@@ -238,7 +432,7 @@ if prompt:
 
     if assets_ok:
         with st.chat_message("assistant"):
-            with st.spinner("Planning your answer..."):
+            with st.spinner("Curating your recommendation..."):
                 answer = generate_reply(prompt, assets)
-                st.markdown(answer)
+            st.write_stream(stream_text(answer))
         st.session_state.messages.append({"role": "assistant", "content": answer})
